@@ -44,6 +44,35 @@ void check_no_overlap(const char* op, ConstView out, ConstView in, const char* i
 
 }  // namespace
 
+void embedding(ConstView wte, ConstView wpe, std::span<const std::int32_t> tokens, View out) {
+    check_rank("embedding", "wte", wte.shape(), 2);
+    check_rank("embedding", "wpe", wpe.shape(), 2);
+    const std::size_t V = wte.shape()[0], D = wte.shape()[1], P = wpe.shape()[0], T = tokens.size();
+    if (wpe.shape()[1] != D) {
+        throw std::invalid_argument("embedding: wte is " + to_string(wte.shape()) + " but wpe is " +
+                                    to_string(wpe.shape()) + " (different widths)");
+    }
+    if (T > P) {
+        throw std::invalid_argument("embedding: " + std::to_string(T) + " tokens exceed the context length " +
+                                    std::to_string(P));
+    }
+    detail::check_same_shape("embedding", "out", out.shape(), Shape{T, D});
+    // Validate every id before writing anything, so a bad id leaves `out` untouched.
+    for (std::size_t t = 0; t < T; ++t) {
+        if (tokens[t] < 0 || static_cast<std::size_t>(tokens[t]) >= V) {
+            throw std::invalid_argument("embedding: token " + std::to_string(tokens[t]) + " at position " +
+                                        std::to_string(t) + " is out of range [0, " + std::to_string(V) + ")");
+        }
+    }
+
+    for (std::size_t t = 0; t < T; ++t) {
+        const float* tok = wte.data() + static_cast<std::size_t>(tokens[t]) * D;  // row tokens[t] of wte
+        const float* pos = wpe.data() + t * D;                                     // row t of wpe
+        float* dst = out.data() + t * D;
+        for (std::size_t d = 0; d < D; ++d) dst[d] = tok[d] + pos[d];
+    }
+}
+
 void matmul(ConstView a, ConstView b, View out) {
     check_rank("matmul", "a", a.shape(), 2);
     check_rank("matmul", "b", b.shape(), 2);

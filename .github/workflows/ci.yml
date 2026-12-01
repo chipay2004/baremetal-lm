@@ -5,7 +5,37 @@ on:
   pull_request:
 
 jobs:
+  # Produces models/gpt2 and reference/ once, cached. Only a cache miss installs PyTorch and runs the export.
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore reference data
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            models/gpt2
+            reference
+          # Must be the same key in both jobs. (hashFiles() is not allowed in a workflow-level env block.)
+          # The model revision is pinned inside export_reference.py, so the hash covers it.
+          key: gpt2-reference-${{ hashFiles('tools/export_reference.py', 'tools/requirements.txt') }}
+
+      - name: Set up Python
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"  # same as the local environment the versions are pinned for
+
+      - name: Generate reference data (download GPT-2, run PyTorch, self-checks)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -r tools/requirements.txt
+          python tools/export_reference.py
+
   build-and-test:
+    needs: reference
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -19,8 +49,21 @@ jobs:
     env:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      # Reference tests must run here: missing data is a test failure, not a silent skip.
+      BAREMETAL_REQUIRE_REFERENCE: "1"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore reference data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            models/gpt2
+            reference
+          # Must be the same key in both jobs. (hashFiles() is not allowed in a workflow-level env block.)
+          # The model revision is pinned inside export_reference.py, so the hash covers it.
+          key: gpt2-reference-${{ hashFiles('tools/export_reference.py', 'tools/requirements.txt') }}
+          fail-on-cache-miss: true
 
       - name: Configure
         run: >

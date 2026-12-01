@@ -10,6 +10,9 @@
 //   - Accumulation is in float, like PyTorch's float32 kernels.
 #pragma once
 
+#include <cstdint>
+#include <span>
+
 #include "tensor.hpp"
 
 namespace bm {
@@ -18,6 +21,11 @@ namespace detail {
 // Throws std::invalid_argument("<op>: <name> has shape [..], expected [..]") if actual != expected.
 void check_same_shape(const char* op, const char* name, const Shape& actual, const Shape& expected);
 }  // namespace detail
+
+// Token + position embedding: out[t, :] = wte[tokens[t], :] + wpe[t, :] for t = 0 .. T-1.
+// wte is [vocab, D], wpe is [context, D], out is [T, D]. Throws std::invalid_argument if a token id is outside
+// [0, vocab) (naming its position) or if T exceeds the context length (the rows of wpe).
+void embedding(ConstView wte, ConstView wpe, std::span<const std::int32_t> tokens, View out);
 
 // out[M, N] = a[M, K] @ b[K, N]. GPT-2's Conv1D weights are stored [in, out] = [K, N], so x @ W directly.
 void matmul(ConstView a, ConstView b, View out);
