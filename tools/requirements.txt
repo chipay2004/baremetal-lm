@@ -1,0 +1,7 @@
+# Reference-only tooling (never in the engine's runtime path). Pinned so reference dumps are reproducible.
+# CPU-only PyTorch wheels: avoids downloading ~2 GB of CUDA libraries.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1
+transformers==4.46.3
+safetensors==0.4.5
+numpy==1.26.4
