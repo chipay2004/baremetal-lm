@@ -25,7 +25,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 
 ## Week 1 — correct forward pass (gate: logits match PyTorch within 1e-4)
 
-- [ ] **1.1 Repo skeleton.** CMake (C++20, Release/Debug, `-march=native` option off by default for CI),
+- [x] **1.1 Repo skeleton.** CMake (C++20, Release/Debug, `-march=native` option off by default for CI),
   GoogleTest via FetchContent, `src/ tests/ tools/`, GitHub Actions workflow that builds and runs ctest.
   *Done when:* an empty test passes locally and in CI.
 - [ ] **1.2 Python reference tools.** `tools/requirements.txt` (torch CPU, transformers, safetensors, numpy).

@@ -53,4 +53,4 @@ If behind schedule, cut in this order: batching, int8, llama.cpp comparison. Nev
 perplexity evaluation or the live link.
 
 ## Status
-Week 1 not started.
+Week 1 in progress: 1.1 done (CMake + GoogleTest + CI with ASan/UBSan). Next: 1.2 Python reference tools.
