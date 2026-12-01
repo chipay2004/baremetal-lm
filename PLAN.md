@@ -39,7 +39,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 - [x] **1.4 Tensor basics.** A minimal float32 tensor/view type (shape, strides or row-major only, owning vs. view).
   Keep it simple; no templates beyond what is needed.
   *Done when:* unit tests for indexing and views pass.
-- [ ] **1.5 Ops, each tested against small hand-computed or NumPy-generated cases.**
+- [x] **1.5 Ops, each tested against small hand-computed or NumPy-generated cases.**
   matmul (naive, correct first), add/bias, LayerNorm, GELU (tanh form), softmax (numerically stable: subtract max).
   *Done when:* every op has a test with tolerance 1e-5 or better.
 - [ ] **1.6 Embeddings.** token (wte) + position (wpe).

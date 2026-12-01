@@ -53,4 +53,4 @@ If behind schedule, cut in this order: batching, int8, llama.cpp comparison. Nev
 perplexity evaluation or the live link.
 
 ## Status
-Week 1 in progress: 1.1 done (CMake + GoogleTest + CI with ASan/UBSan), 1.2 done (pinned PyTorch reference exporter, real checkpoint layout in DEVLOG), 1.3 done (safetensors loader with strict validation; real-file tests skip in CI until 1.6), 1.4 done (row-major Tensor/View/ConstView; Tensor is move-only, views only from lvalues). Next: 1.5 ops.
+Week 1 in progress: 1.1 done (CMake + GoogleTest + CI with ASan/UBSan), 1.2 done (pinned PyTorch reference exporter, real checkpoint layout in DEVLOG), 1.3 done (safetensors loader with strict validation; real-file tests skip in CI until 1.6), 1.4 done (row-major Tensor/View/ConstView; Tensor is move-only, views only from lvalues), 1.5 done (naive matmul/matmul_bt, add/bias, LayerNorm, softmax, tanh GELU; all within 1e-5 of PyTorch). Next: 1.6 embeddings + reference tests in CI.
