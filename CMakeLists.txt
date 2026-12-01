@@ -7,6 +7,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# build/compile_commands.json: lets editors (VS Code cpptools, clangd) see the real flags, e.g. C++20.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Default to Release for single-config generators (Makefiles, Ninja).
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -53,6 +56,8 @@ FetchContent_MakeAvailable(nlohmann_json)
 add_library(baremetal
   src/safetensors.cpp
   src/tensor.cpp
+  src/ops.cpp
+  src/gelu.cpp
 )
 target_include_directories(baremetal PUBLIC src)
 # nlohmann/json is PRIVATE: it stays an implementation detail of the .cpp, not part of our public headers.
