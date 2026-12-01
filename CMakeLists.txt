@@ -32,6 +32,34 @@ if(BAREMETAL_SANITIZE)
   target_link_options(baremetal_options INTERFACE ${BAREMETAL_SANITIZE_FLAGS})
 endif()
 
+# --- Third-party dependencies (pinned release tarballs: reproducible and faster than git clones) ---
+include(FetchContent)
+
+# CMake >= 3.24 warns about URL downloads unless this policy is set
+# (extracted files get the extraction time as their timestamp). The policy
+# does not exist in older CMake, so guard it.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+
+# JSON parser for the safetensors header (allowed by the project rules; used only in safetensors.cpp).
+FetchContent_Declare(
+  nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+# --- Engine library ---
+add_library(baremetal
+  src/safetensors.cpp
+)
+target_include_directories(baremetal PUBLIC src)
+# nlohmann/json is PRIVATE: it stays an implementation detail of the .cpp, not part of our public headers.
+target_link_libraries(baremetal
+  PUBLIC baremetal_options
+  PRIVATE nlohmann_json::nlohmann_json
+)
+
 if(BAREMETAL_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

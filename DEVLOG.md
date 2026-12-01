@@ -49,3 +49,24 @@ Surprises / things the loader (step 1.3) must handle:
 Reference export check (`tools/export_reference.py`, eager attention): embeddings == wte[ids] + wpe[pos],
 logits == ln_f @ wte.T, and HF's q/k/v == our manual head split of c_attn — all with diff 0.
 Two consecutive runs give byte-identical `.bin` files.
+
+## 2026-12-01 — ctest reported skipped tests as passed, then every test as skipped
+- **Symptom:** The `Gpt2Checkpoint.*` tests call `GTEST_SKIP()` when `models/`/`reference/` are missing (as in CI).
+  ctest still printed them as `Passed`, so a green CI would have hidden that the real checkpoint was never checked.
+  The first fix, `SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"`, overcorrected: ctest marked **all 26** tests as
+  Skipped, while the summary still said "100% tests passed".
+- **How I found the cause:** I ran the gtest binary directly with `--gtest_filter` (correct: 2 OK, or 2 SKIPPED),
+  then compared it with ctest. `gtest_discover_tests(... PROPERTIES ...)` writes the properties into a generated script,
+  which adds one more round of escaping. The backslashes were consumed, so the regex became the character class
+  `[  SKIPPED ]` (a space or one of S K I P E D), which matches almost any output line.
+- **Fix:** `SKIP_REGULAR_EXPRESSION "SKIPPED"`, a plain word with no regex metacharacters. A passing gtest never prints it.
+- **Before / after:** with the data present, 26 passed, 0 skipped. Without `reference/weights_summary.json`,
+  24 passed and exactly the 2 `Gpt2Checkpoint` tests skipped. (Before the fix: 26 "passed", or 26 "skipped".)
+
+## 2026-12-01 — safetensors loader: copy, don't mmap; attn.bias is loaded too
+- The loader reads each tensor into its own `std::vector<float>`. The data section starts at byte 14,291, which is
+  not 4-byte aligned, so mmap + `float*` would be UB. I confirmed that UBSan flags such a load with
+  "load of misaligned address … requires 4 byte alignment".
+- Loading the full 548 MB file takes ~0.5 s (Release, WSL2), once per process. It is not worth optimizing now.
+- The loader stays generic and also loads the 12 `h.*.attn.bias` mask buffers (48 MB that the model never reads).
+  If the memory matters (e.g. under the server's memory limits in week 4), add an optional name filter to `load()`.

@@ -5,6 +5,7 @@ Downloads the checkpoint to models/gpt2/, runs fixed prompts through Hugging Fac
 (float32, eager attention) and writes every intermediate the C++ engine is checked against:
 
     reference/index.json            metadata + per prompt: text, token ids, tensor list
+    reference/weights_summary.json  per checkpoint tensor: shape, first values, sums (for the C++ loader test)
     reference/<prompt>/<name>.bin   raw float32, little-endian, row-major, no header
 
 Usage:
@@ -77,6 +78,30 @@ def list_tensors(path: Path) -> None:
     for name in sorted(header, key=_natural_key):
         info = header[name]
         print(f"{name:<28} {info['dtype']:<6} {str(info['shape']):<16} {info['data_offsets']}")
+
+
+def write_weights_summary(path: Path, out: Path) -> int:
+    """Per-tensor summary written with Python's safetensors library: an independent source of truth for
+    the C++ loader test (checking our parser against its own reading of the header would prove nothing).
+    For each tensor: dtype, shape, first 8 values, float64 sum and sum of absolute values."""
+    from safetensors.numpy import load_file
+
+    tensors = load_file(path)
+    summary = {}
+    for name in sorted(tensors, key=_natural_key):
+        a = tensors[name]
+        flat = a.reshape(-1)
+        summary[name] = {
+            "dtype": {np.dtype("float32"): "F32"}.get(a.dtype, str(a.dtype)),
+            "shape": list(a.shape),
+            # float32 -> Python float (float64) is exact, and json writes a round-trippable repr.
+            "first": [float(x) for x in flat[:8]],
+            "sum": float(flat.sum(dtype=np.float64)),
+            "abs_sum": float(np.abs(flat).sum(dtype=np.float64)),
+        }
+    out.write_text(json.dumps({"file": "models/gpt2/model.safetensors", "revision": MODEL_REVISION,
+                               "tensors": summary}, indent=1) + "\n")
+    return len(summary)
 
 
 def _natural_key(name: str):
@@ -231,6 +256,10 @@ def main() -> int:
     if args.list_tensors:
         list_tensors(MODEL_DIR / "model.safetensors")
         return 0
+
+    REF_DIR.mkdir(parents=True, exist_ok=True)
+    n = write_weights_summary(MODEL_DIR / "model.safetensors", REF_DIR / "weights_summary.json")
+    print(f"wrote reference/weights_summary.json ({n} tensors)")
 
     import transformers
     from transformers import GPT2LMHeadModel, GPT2TokenizerFast
