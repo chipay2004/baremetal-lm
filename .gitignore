@@ -1,0 +1,21 @@
+# Build
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Model weights and reference dumps (large, downloaded by tools/)
+models/
+reference/
+*.safetensors
+*.bin
+
+# OS / editor
+.DS_Store
+Thumbs.db

@@ -1,0 +1,56 @@
+# baremetal-lm — LLM inference engine in C++ from scratch (starting with GPT-2)
+
+## What this project is
+A from-scratch C++ inference engine for GPT-2 small (124M), with no ML libraries in the engine.
+It is then optimized (threads, SIMD, int8) and wrapped in a streaming HTTP server deployed to a cloud VM.
+Purpose: a portfolio project for student software-engineering positions (C++, systems, performance, AI infra).
+
+## Hard rules
+- The C++ engine uses no ML libraries (no PyTorch/libtorch, ONNX, GGML, Eigen, BLAS).
+  Allowed: the standard library, GoogleTest, a JSON parser for safetensors headers, cpp-httplib for the server.
+- Python is only for reference outputs, tests and benchmarks (PyTorch + transformers), never in the runtime path.
+- Correctness before speed: every op and every layer is checked against PyTorch reference dumps
+  (max abs diff < 1e-4 in float32) before any optimization lands.
+- Every optimization is measured: same machine, same prompt, same token count. Record it in BENCHMARKS.md.
+- After every non-trivial bug, add an entry to DEVLOG.md: symptom, how the cause was found, fix, numbers before/after.
+
+## How to work with me
+- I want to understand and own every line. Work in small steps; explain the plan and the "why" before writing code.
+- Prefer clear code first, then optimize with profiling (perf / VTune) evidence, not guesses.
+- Keep commits small, with messages that say what changed and why.
+
+## Layout (target)
+```
+CMakeLists.txt
+src/        safetensors.*  tensor.*  ops.*  model.*  tokenizer.*  sampler.*  main.cpp
+src/server/ http server, request queue, batching
+tests/      GoogleTest unit tests (ops, layers, tokenizer, end-to-end logits)
+tools/      export_reference.py  compare.py  bench.py  load_test.py
+BENCHMARKS.md  DEVLOG.md  README.md
+.github/workflows/ci.yml   build + tests on every push
+```
+
+## Build and test
+- C++20, CMake, Release builds with `-O3 -march=native` for benchmarks (keep a portable build for CI).
+- `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j`
+- `ctest --test-dir build`
+- Reference data: `python tools/export_reference.py` dumps weights info and per-layer activations for fixed prompts.
+
+## Plan (4 weeks, ~15 h/week)
+The detailed step list is in PLAN.md: read it at the start of every session and follow its workflow.
+1. Correct forward pass: safetensors loader, embeddings, layernorm, causal attention (12 heads), MLP with GELU,
+   softmax. Gate: logits for a fixed prompt match PyTorch within 1e-4.
+2. Text generation: byte-level BPE tokenizer (vocab.json + merges.txt), greedy/temperature/top-k sampling, KV-cache,
+   naive single-thread baseline in BENCHMARKS.md. Gate: greedy output identical to Hugging Face; tokenizer matches HF
+   on 1,000 test strings.
+3. Speed: profile first; cache-friendly/tiled matmul, multithreading, AVX2/FMA, WikiText-2 perplexity evaluation,
+   int8 weight quantization (per-row scales) measured for speed, memory and perplexity, comparison with PyTorch CPU
+   and llama.cpp. Gate: at least 10x over the naive baseline.
+4. Live server: OpenAI-compatible API (/v1/completions) with Server-Sent Events streaming, request queue, per-request KV-cache, batching, memory limits,
+   NEON port with scalar fallback, Docker, deploy to a cloud ARM VM, load test (1/4/16 users, throughput, p99).
+   Gate: public link works; README has architecture, benchmark table and demo.
+If behind schedule, cut in this order: batching, int8, llama.cpp comparison. Never cut correctness, measurements,
+perplexity evaluation or the live link.
+
+## Status
+Week 1 not started.
