@@ -10,6 +10,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(baremetal_tests
   test_sanity.cpp
   test_safetensors.cpp
+  test_tensor.cpp
 )
 # nlohmann_json here only reads reference/weights_summary.json (written by Python) in the checkpoint test.
 target_link_libraries(baremetal_tests PRIVATE baremetal GTest::gtest_main nlohmann_json::nlohmann_json)

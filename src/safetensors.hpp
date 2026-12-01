@@ -19,23 +19,18 @@
 #include <string_view>
 #include <vector>
 
+#include "tensor.hpp"
+
 namespace bm {
 
-// Only what the engine needs. Any other dtype in a file is rejected with a clear error.
-enum class DType { F32 };
-
-// A loaded tensor. The engine's real tensor/view type arrives in step 1.4.
-struct Tensor {
-    DType dtype = DType::F32;
-    std::vector<std::size_t> shape;  // empty shape = scalar (1 element)
-    std::vector<float> data;         // row-major; owns the memory, correctly aligned for float
-};
+// Only F32 tensors are supported (the loader rejects any other dtype), so loaded tensors are plain bm::Tensor.
 
 // Thrown for any malformed file or failed lookup. The message names the file and, where relevant, the tensor.
 struct LoadError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// Move-only (it holds move-only Tensors): the weights are never copied by accident.
 class SafeTensors {
 public:
     static SafeTensors load(const std::filesystem::path& path);

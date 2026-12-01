@@ -81,6 +81,10 @@ Entry parse_entry(const Context& ctx, const std::string& name, const json& info,
         elements *= dim;
         e.shape.push_back(static_cast<std::size_t>(dim));
     }
+    if (e.shape.size() > Shape::kMaxRank) {
+        ctx.fail(name, "shape " + shape_it->dump() + " has rank " + std::to_string(e.shape.size()) +
+                           " (max supported " + std::to_string(Shape::kMaxRank) + ")");
+    }
     if (elements > std::numeric_limits<std::uint64_t>::max() / sizeof(float)) {
         ctx.fail(name, "shape " + shape_it->dump() + " overflows the byte size");
     }
@@ -186,19 +190,16 @@ SafeTensors SafeTensors::load(const std::filesystem::path& path) {
 
     // 4. Copy each tensor into its own (correctly aligned) float buffer.
     for (const Entry& e : entries) {
-        Tensor t;
-        t.dtype = DType::F32;
-        t.shape = e.shape;
-        t.data.resize(e.elements);
+        std::vector<float> data(e.elements);
         if (e.elements > 0) {
             in.seekg(static_cast<std::streamoff>(data_start + e.begin));
             // Writing raw bytes into float objects through char* is well-defined (unlike casting a byte
             // buffer to float*).
-            if (!in.read(reinterpret_cast<char*>(t.data.data()), static_cast<std::streamsize>(e.end - e.begin))) {
+            if (!in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(e.end - e.begin))) {
                 ctx.fail(e.name, "cannot read tensor data");
             }
         }
-        result.tensors_.emplace(e.name, std::move(t));
+        result.tensors_.emplace(e.name, Tensor(Shape::from(e.shape), std::move(data)));
     }
     return result;
 }
