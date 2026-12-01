@@ -1,14 +1,14 @@
 #include "safetensors.hpp"
 
+#include "reference_data.hpp"
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <set>
 #include <span>
 #include <string>
@@ -244,42 +244,28 @@ TEST_F(SafeTensorsFile, NoTensorsButData) {
 
 // ---------------------------------------------------------------------------------------------
 // The real GPT-2 checkpoint, against a summary written by Python's safetensors library
-// (independent of our parser). Skipped when tools/export_reference.py has not been run.
+// (independent of our parser). Needs tools/export_reference.py: Skipped without it locally, failed in CI.
 // ---------------------------------------------------------------------------------------------
-
-const fs::path kSourceDir = BAREMETAL_SOURCE_DIR;
-const fs::path kModel = kSourceDir / "models/gpt2/model.safetensors";
-const fs::path kSummary = kSourceDir / "reference/weights_summary.json";
 
 class Gpt2Checkpoint : public ::testing::Test {
 protected:
-    static void SetUpTestSuite() {
-        if (!fs::exists(kModel) || !fs::exists(kSummary)) return;
-        const auto t0 = std::chrono::steady_clock::now();
-        st_ = new bm::SafeTensors(bm::SafeTensors::load(kModel));
-        const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        std::cout << "[   info   ] loaded " << st_->size() << " tensors from " << kModel << " in " << ms << " ms\n";
-        summary_ = nlohmann::json::parse(std::ifstream(kSummary))["tensors"];
-    }
-    static void TearDownTestSuite() {
-        delete st_;
-        st_ = nullptr;
-    }
     void SetUp() override {
-        if (st_ == nullptr) GTEST_SKIP() << "run tools/export_reference.py to create " << kModel << " and " << kSummary;
+        BM_REQUIRE_REFERENCE();
+        st_ = &bm::ref::gpt2();  // loaded once per test process
+        summary_ = &bm::ref::weights_summary();
     }
 
-    static inline bm::SafeTensors* st_ = nullptr;  // loaded once (550 MB) for the whole suite
-    static inline nlohmann::json summary_;
+    const bm::SafeTensors* st_ = nullptr;
+    const nlohmann::json* summary_ = nullptr;
 };
 
 TEST_F(Gpt2Checkpoint, EveryTensorMatchesPythonSummary) {
     std::set<std::string> expected_names;
-    for (const auto& [name, _] : summary_.items()) expected_names.insert(name);
+    for (const auto& [name, _] : summary_->items()) expected_names.insert(name);
     const auto names = st_->names();
     EXPECT_EQ(std::set<std::string>(names.begin(), names.end()), expected_names);
 
-    for (const auto& [name, info] : summary_.items()) {
+    for (const auto& [name, info] : summary_->items()) {
         SCOPED_TRACE(name);
         ASSERT_TRUE(st_->contains(name));
         const bm::Tensor& t = st_->get(name);

@@ -49,4 +49,7 @@ The script ends with self-checks (tied output embedding, Conv1D `[in, out]` layo
 file round-trip) and exits non-zero if any fail. `python tools/export_reference.py --list-tensors` prints the
 safetensors header. `models/` and `reference/` are git-ignored.
 
-Tests that need these files (e.g. `Gpt2Checkpoint.*`) are reported by ctest as **Skipped** when they are missing.
+Tests that need these files (e.g. `Gpt2Checkpoint.*`, `Embedding.MatchesReference`) are reported by ctest as
+**Skipped** when they are missing. With `BAREMETAL_REQUIRE_REFERENCE=1` they **fail** instead. CI sets it, and a
+separate `reference` job generates the data once and caches it (`actions/cache`, keyed on the export script and
+its requirements), so a green CI means the engine was actually compared against PyTorch.

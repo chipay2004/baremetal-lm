@@ -12,10 +12,13 @@ add_executable(baremetal_tests
   test_safetensors.cpp
   test_tensor.cpp
   test_ops.cpp
+  test_embedding.cpp
+  reference_data.cpp  # shared access to reference/ (tools/export_reference.py)
 )
-# nlohmann_json here only reads reference/weights_summary.json (written by Python) in the checkpoint test.
+# nlohmann_json here only reads JSON written by Python (reference/*.json, tests/data/ops_reference.json).
 target_link_libraries(baremetal_tests PRIVATE baremetal GTest::gtest_main nlohmann_json::nlohmann_json)
-# Lets tests find models/ and reference/ (produced by tools/export_reference.py); tests skip if absent.
+# Lets tests find models/ and reference/ (tools/export_reference.py). If absent they are Skipped, or fail
+# when BAREMETAL_REQUIRE_REFERENCE=1 (CI).
 target_compile_definitions(baremetal_tests PRIVATE BAREMETAL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # Registers each TEST() as its own ctest entry. Note: this runs the binary at
