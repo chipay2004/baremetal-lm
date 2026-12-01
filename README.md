@@ -9,8 +9,8 @@ A from-scratch LLM inference engine in C++ (starting with GPT-2 small) — no Py
 ## Roadmap
 - [ ] **Correct:** safetensors loader + full forward pass, every layer validated against PyTorch (max abs diff < 1e-4)
 - [ ] **Generates text:** byte-level BPE tokenizer, sampling, KV-cache
-- [ ] **Fast:** profiling, cache-friendly matmul, multithreading, AVX2/FMA, int8 quantization; compared with PyTorch CPU and llama.cpp
-- [ ] **Live:** streaming HTTP server (SSE), concurrent requests, ARM/NEON port, deployed to a cloud VM and load-tested
+- [ ] **Fast:** profiling, cache-friendly matmul, multithreading, AVX2/FMA, perplexity evaluation on WikiText-2, int8 quantization; compared with PyTorch CPU and llama.cpp
+- [ ] **Live:** OpenAI-compatible API (`/v1/completions`, SSE streaming), concurrent requests, ARM/NEON port, deployed to a cloud VM and load-tested
 
 ## Benchmarks
 See [BENCHMARKS.md](BENCHMARKS.md). Engineering notes and bugs found along the way: [DEVLOG.md](DEVLOG.md).

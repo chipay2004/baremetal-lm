@@ -28,7 +28,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 - [x] **1.1 Repo skeleton.** CMake (C++20, Release/Debug, `-march=native` option off by default for CI),
   GoogleTest via FetchContent, `src/ tests/ tools/`, GitHub Actions workflow that builds and runs ctest.
   *Done when:* an empty test passes locally and in CI.
-- [ ] **1.2 Python reference tools.** `tools/requirements.txt` (torch CPU, transformers, safetensors, numpy).
+- [x] **1.2 Python reference tools.** `tools/requirements.txt` (torch CPU, transformers, safetensors, numpy).
   `tools/export_reference.py`: downloads GPT-2 small to `models/`, runs fixed prompts, saves to `reference/`
   the token ids, embeddings output, every block's output, ln_f output and final logits (float32, simple
   binary + JSON index). `models/` and `reference/` stay git-ignored.
