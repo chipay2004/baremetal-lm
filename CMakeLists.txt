@@ -52,6 +52,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 # --- Engine library ---
 add_library(baremetal
   src/safetensors.cpp
+  src/tensor.cpp
 )
 target_include_directories(baremetal PUBLIC src)
 # nlohmann/json is PRIVATE: it stays an implementation detail of the .cpp, not part of our public headers.

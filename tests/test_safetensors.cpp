@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,9 @@ void expect_load_error(const fs::path& path, const std::string& needle) {
     }
 }
 
+// A tensor's elements as a vector, for readable EXPECT_EQ messages.
+std::vector<float> values(const bm::Tensor& t) { return {t.data(), t.data() + t.numel()}; }
+
 const std::string kTwoTensors =
     R"({"__metadata__":{"format":"pt"},)"
     R"("a":{"dtype":"F32","shape":[2,3],"data_offsets":[0,24]},)"
@@ -78,13 +82,12 @@ void expect_two_tensors(const bm::SafeTensors& st) {
     EXPECT_EQ(st.metadata().at("format"), "pt");
 
     const bm::Tensor& a = st.get("a");
-    EXPECT_EQ(a.dtype, bm::DType::F32);
-    EXPECT_EQ(a.shape, (std::vector<std::size_t>{2, 3}));
-    EXPECT_EQ(a.data, (std::vector<float>{0, 1, 2, 3, 4, 5}));
+    EXPECT_EQ(a.shape(), (bm::Shape{2, 3}));
+    EXPECT_EQ(values(a), (std::vector<float>{0, 1, 2, 3, 4, 5}));
 
     const bm::Tensor& b = st.get("b");
-    EXPECT_EQ(b.shape, (std::vector<std::size_t>{4}));
-    EXPECT_EQ(b.data, (std::vector<float>{10.5f, -1, 1e-30f, 3.25f}));
+    EXPECT_EQ(b.shape(), (bm::Shape{4}));
+    EXPECT_EQ(values(b), (std::vector<float>{10.5f, -1, 1e-30f, 3.25f}));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -102,7 +105,7 @@ TEST_F(SafeTensorsFile, UnalignedDataSection) {
     ASSERT_EQ((8 + kTwoTensors.size() + pad) % 4, 3u);
     const auto st = bm::SafeTensors::load(write(kTwoTensors, kTwoTensorsData, pad));
     expect_two_tensors(st);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(st.get("a").data.data()) % alignof(float), 0u);
+    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(st.get("a").data()) % alignof(float), 0u);
 }
 
 // Header order and data order differ (as in the real file): offsets, not order, decide.
@@ -111,8 +114,8 @@ TEST_F(SafeTensorsFile, HeaderOrderIndependentOfDataOrder) {
         R"({"x":{"dtype":"F32","shape":[2],"data_offsets":[8,16]},)"
         R"("y":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}})",
         {1, 2, 3, 4}));
-    EXPECT_EQ(st.get("y").data, (std::vector<float>{1, 2}));
-    EXPECT_EQ(st.get("x").data, (std::vector<float>{3, 4}));
+    EXPECT_EQ(values(st.get("y")), (std::vector<float>{1, 2}));
+    EXPECT_EQ(values(st.get("x")), (std::vector<float>{3, 4}));
 }
 
 TEST_F(SafeTensorsFile, ScalarAndEmptyTensors) {
@@ -121,11 +124,11 @@ TEST_F(SafeTensorsFile, ScalarAndEmptyTensors) {
         R"("empty":{"dtype":"F32","shape":[0,5],"data_offsets":[4,4]},)"
         R"("after":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}})",
         {7.5f, -2}));
-    EXPECT_TRUE(st.get("scalar").shape.empty());
-    EXPECT_EQ(st.get("scalar").data, (std::vector<float>{7.5f}));
-    EXPECT_EQ(st.get("empty").shape, (std::vector<std::size_t>{0, 5}));
-    EXPECT_TRUE(st.get("empty").data.empty());
-    EXPECT_EQ(st.get("after").data, (std::vector<float>{-2}));
+    EXPECT_EQ(st.get("scalar").shape(), bm::Shape{});
+    EXPECT_EQ(values(st.get("scalar")), (std::vector<float>{7.5f}));
+    EXPECT_EQ(st.get("empty").shape(), (bm::Shape{0, 5}));
+    EXPECT_EQ(st.get("empty").numel(), 0u);
+    EXPECT_EQ(values(st.get("after")), (std::vector<float>{-2}));
 }
 
 TEST_F(SafeTensorsFile, ContainsAndMissingName) {
@@ -194,6 +197,11 @@ TEST_F(SafeTensorsFile, NegativeShape) {
 TEST_F(SafeTensorsFile, FractionalOffset) {
     expect_load_error(write(R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4.0]}})", {1}),
                       "tensor 'w': data_offsets must contain non-negative integers, got 4.0");
+}
+
+TEST_F(SafeTensorsFile, RankAboveFour) {
+    expect_load_error(write(R"({"w":{"dtype":"F32","shape":[1,1,1,1,1],"data_offsets":[0,4]}})", {1}),
+                      "tensor 'w': shape [1,1,1,1,1] has rank 5 (max supported 4)");
 }
 
 TEST_F(SafeTensorsFile, ShapeOverflow) {
@@ -276,16 +284,16 @@ TEST_F(Gpt2Checkpoint, EveryTensorMatchesPythonSummary) {
         ASSERT_TRUE(st_->contains(name));
         const bm::Tensor& t = st_->get(name);
         EXPECT_EQ(info["dtype"], "F32");
-        EXPECT_EQ(t.shape, info["shape"].get<std::vector<std::size_t>>());
+        EXPECT_EQ(t.shape(), bm::Shape::from(info["shape"].get<std::vector<std::size_t>>()));
 
         // First values: exact (bytes are copied, not computed). The JSON double is the exact float32 value.
         const auto first = info["first"].get<std::vector<double>>();
-        ASSERT_GE(t.data.size(), first.size());
-        for (std::size_t i = 0; i < first.size(); ++i) EXPECT_EQ(t.data[i], static_cast<float>(first[i])) << "i=" << i;
+        ASSERT_GE(t.numel(), first.size());
+        for (std::size_t i = 0; i < first.size(); ++i) EXPECT_EQ(t.data()[i], static_cast<float>(first[i])) << "i=" << i;
 
         // Sums in float64: only the summation order differs from numpy.
         double sum = 0, abs_sum = 0;
-        for (float x : t.data) {
+        for (const float x : std::span<const float>(t.data(), t.numel())) {  // no copy
             sum += x;
             abs_sum += x < 0 ? -double{x} : double{x};
         }
@@ -296,7 +304,7 @@ TEST_F(Gpt2Checkpoint, EveryTensorMatchesPythonSummary) {
 
 // Structure expected from the GPT-2 small architecture (written from the model, not from the file).
 TEST_F(Gpt2Checkpoint, ArchitectureShapes) {
-    using Shape = std::vector<std::size_t>;
+    using Shape = bm::Shape;
     const std::vector<std::pair<std::string, Shape>> per_block = {
         {"ln_1.weight", {768}},          {"ln_1.bias", {768}},
         {"attn.c_attn.weight", {768, 2304}}, {"attn.c_attn.bias", {2304}},
@@ -310,14 +318,14 @@ TEST_F(Gpt2Checkpoint, ArchitectureShapes) {
     for (int layer = 0; layer < 12; ++layer) {
         for (const auto& [suffix, shape] : per_block) {
             const std::string name = "h." + std::to_string(layer) + "." + suffix;
-            EXPECT_EQ(st_->get(name).shape, shape) << name;
+            EXPECT_EQ(st_->get(name).shape(), shape) << name;
             ++expected_count;
         }
     }
-    EXPECT_EQ(st_->get("wte.weight").shape, (Shape{50257, 768}));
-    EXPECT_EQ(st_->get("wpe.weight").shape, (Shape{1024, 768}));
-    EXPECT_EQ(st_->get("ln_f.weight").shape, (Shape{768}));
-    EXPECT_EQ(st_->get("ln_f.bias").shape, (Shape{768}));
+    EXPECT_EQ(st_->get("wte.weight").shape(), (Shape{50257, 768}));
+    EXPECT_EQ(st_->get("wpe.weight").shape(), (Shape{1024, 768}));
+    EXPECT_EQ(st_->get("ln_f.weight").shape(), (Shape{768}));
+    EXPECT_EQ(st_->get("ln_f.bias").shape(), (Shape{768}));
     expected_count += 4;
     EXPECT_EQ(st_->size(), expected_count);  // 12 * 13 + 4 = 160
     EXPECT_FALSE(st_->contains("lm_head.weight"));  // tied to wte
