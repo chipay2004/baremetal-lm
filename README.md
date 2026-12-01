@@ -19,3 +19,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build
 ```
+
+Options (all off by default):
+- `-DBAREMETAL_NATIVE=ON` — compile with `-march=native` (for benchmarks; off in CI so binaries stay portable).
+- `-DBAREMETAL_SANITIZE=ON` — AddressSanitizer + UndefinedBehaviorSanitizer (use with a Debug build; on in CI).
