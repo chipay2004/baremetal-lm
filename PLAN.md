@@ -33,7 +33,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
   the token ids, embeddings output, every block's output, ln_f output and final logits (float32, simple
   binary + JSON index). `models/` and `reference/` stay git-ignored.
   *Done when:* running the script produces the files; a README section explains how to run it.
-- [ ] **1.3 safetensors loader.** Read the 8-byte header length, parse the JSON header, mmap or read the data,
+- [x] **1.3 safetensors loader.** Read the 8-byte header length, parse the JSON header, mmap or read the data,
   expose tensors by name with shape and dtype. Fail loudly on unknown dtype or out-of-range offsets.
   *Done when:* a test loads every tensor and checks names/shapes against the header.
 - [ ] **1.4 Tensor basics.** A minimal float32 tensor/view type (shape, strides or row-major only, owning vs. view).

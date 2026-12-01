@@ -39,6 +39,8 @@ python3 -m venv .venv
 This downloads GPT-2 small (pinned revision, safetensors only, ~550 MB) to `models/gpt2/`, runs three
 fixed prompts (`single`, `short`, `long`) with eager attention in float32, and writes to `reference/`:
 - `index.json`: model revision, library versions, and for each prompt its text, token ids, and tensor list (file, shape).
+- `weights_summary.json`: for every checkpoint tensor, written with Python's `safetensors` library: shape, first values
+  and float64 sums. The C++ loader test compares against it, so the loader is not checked against its own parsing.
 - `<prompt>/<tensor>.bin`: raw float32, little-endian, row-major, no header, batch dimension removed.
   Tensors: `embeddings`, `block_00` … `block_11`, `ln_f`, `logits`, plus block 0 internals for debugging
   (`ln_1`, `qkv`, `q`/`k`/`v` per head, `attn_probs`, `attn_merged`, `attn`, `ln_2`, `mlp`).
@@ -46,3 +48,5 @@ fixed prompts (`single`, `short`, `long`) with eager attention in float32, and w
 The script ends with self-checks (tied output embedding, Conv1D `[in, out]` layout, head split, causal mask,
 file round-trip) and exits non-zero if any fail. `python tools/export_reference.py --list-tensors` prints the
 safetensors header. `models/` and `reference/` are git-ignored.
+
+Tests that need these files (e.g. `Gpt2Checkpoint.*`) are reported by ctest as **Skipped** when they are missing.
