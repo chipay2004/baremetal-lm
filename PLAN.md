@@ -42,7 +42,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 - [x] **1.5 Ops, each tested against small hand-computed or NumPy-generated cases.**
   matmul (naive, correct first), add/bias, LayerNorm, GELU (tanh form), softmax (numerically stable: subtract max).
   *Done when:* every op has a test with tolerance 1e-5 or better.
-- [ ] **1.6 Embeddings.** token (wte) + position (wpe).
+- [x] **1.6 Embeddings.** token (wte) + position (wpe).
   *Done when:* matches `reference/` embeddings output within 1e-5.
   **CI runs the reference tests.** Download the weights and run `export_reference.py` in CI, cached with
   `actions/cache` keyed on the model revision (+ hash of the script and requirements), so it happens once.
