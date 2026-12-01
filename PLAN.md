@@ -28,7 +28,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 - [x] **1.1 Repo skeleton.** CMake (C++20, Release/Debug, `-march=native` option off by default for CI),
   GoogleTest via FetchContent, `src/ tests/ tools/`, GitHub Actions workflow that builds and runs ctest.
   *Done when:* an empty test passes locally and in CI.
-- [ ] **1.2 Python reference tools.** `tools/requirements.txt` (torch CPU, transformers, safetensors, numpy).
+- [x] **1.2 Python reference tools.** `tools/requirements.txt` (torch CPU, transformers, safetensors, numpy).
   `tools/export_reference.py`: downloads GPT-2 small to `models/`, runs fixed prompts, saves to `reference/`
   the token ids, embeddings output, every block's output, ln_f output and final logits (float32, simple
   binary + JSON index). `models/` and `reference/` stay git-ignored.
@@ -44,6 +44,9 @@ Tick a box only when its "Done when" is true and tests pass in CI.
   *Done when:* every op has a test with tolerance 1e-5 or better.
 - [ ] **1.6 Embeddings.** token (wte) + position (wpe).
   *Done when:* matches `reference/` embeddings output within 1e-5.
+  **CI runs the reference tests.** Download the weights and run `export_reference.py` in CI, cached with
+  `actions/cache` keyed on the model revision (+ hash of the script and requirements), so it happens once.
+  Otherwise a green CI does not prove the engine computes correctly.
 - [ ] **1.7 One transformer block.** ln_1 → qkv projection → split heads → causal attention (scale 1/sqrt(64),
   mask future positions) → merge heads → output projection → residual → ln_2 → MLP (c_fc, GELU, c_proj) → residual.
   *Done when:* block 0 output matches reference within 1e-4.

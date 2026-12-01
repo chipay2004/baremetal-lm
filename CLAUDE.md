@@ -53,4 +53,4 @@ If behind schedule, cut in this order: batching, int8, llama.cpp comparison. Nev
 perplexity evaluation or the live link.
 
 ## Status
-Week 1 in progress: 1.1 done (CMake + GoogleTest + CI with ASan/UBSan). Next: 1.2 Python reference tools.
+Week 1 in progress: 1.1 done (CMake + GoogleTest + CI with ASan/UBSan), 1.2 done (pinned PyTorch reference exporter, real checkpoint layout in DEVLOG). Next: 1.3 safetensors loader (data is not 4-byte aligned, see DEVLOG).
