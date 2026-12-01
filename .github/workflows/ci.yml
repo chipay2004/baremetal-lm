@@ -4,11 +4,6 @@ on:
   push:
   pull_request:
 
-env:
-  # Weights + PyTorch reference activations. The model revision is pinned inside export_reference.py,
-  # so hashing the script and its requirements covers everything the data depends on.
-  REFERENCE_KEY: gpt2-reference-${{ hashFiles('tools/export_reference.py', 'tools/requirements.txt') }}
-
 jobs:
   # Produces models/gpt2 and reference/ once, cached. Only a cache miss installs PyTorch and runs the export.
   reference:
@@ -23,7 +18,9 @@ jobs:
           path: |
             models/gpt2
             reference
-          key: ${{ env.REFERENCE_KEY }}
+          # Must be the same key in both jobs. (hashFiles() is not allowed in a workflow-level env block.)
+          # The model revision is pinned inside export_reference.py, so the hash covers it.
+          key: gpt2-reference-${{ hashFiles('tools/export_reference.py', 'tools/requirements.txt') }}
 
       - name: Set up Python
         if: steps.cache.outputs.cache-hit != 'true'
@@ -63,7 +60,9 @@ jobs:
           path: |
             models/gpt2
             reference
-          key: ${{ env.REFERENCE_KEY }}
+          # Must be the same key in both jobs. (hashFiles() is not allowed in a workflow-level env block.)
+          # The model revision is pinned inside export_reference.py, so the hash covers it.
+          key: gpt2-reference-${{ hashFiles('tools/export_reference.py', 'tools/requirements.txt') }}
           fail-on-cache-miss: true
 
       - name: Configure
