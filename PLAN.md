@@ -47,7 +47,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
   **CI runs the reference tests.** Download the weights and run `export_reference.py` in CI, cached with
   `actions/cache` keyed on the model revision (+ hash of the script and requirements), so it happens once.
   Otherwise a green CI does not prove the engine computes correctly.
-- [ ] **1.7 One transformer block.** ln_1 → qkv projection → split heads → causal attention (scale 1/sqrt(64),
+- [x] **1.7 One transformer block.** ln_1 → qkv projection → split heads → causal attention (scale 1/sqrt(64),
   mask future positions) → merge heads → output projection → residual → ln_2 → MLP (c_fc, GELU, c_proj) → residual.
   *Done when:* block 0 output matches reference within 1e-4 · max(1, max|ref|), every stage checked in order, and
   each of the 12 blocks (fed the reference input) is within that tolerance and within 20x of PyTorch's own float32
