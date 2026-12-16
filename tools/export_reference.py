@@ -34,6 +34,9 @@ from pathlib import Path
 # block 2 was 1.85e-4 on one machine and 6.0e-4 on another, which made the "within 20x of PyTorch" test flaky).
 # MKL reads this when it loads, so it must be set before `import torch`. See also torch.set_num_threads(1) in main().
 os.environ.setdefault("MKL_CBWR", "COMPATIBLE")
+# PyTorch's own kernels (softmax, LayerNorm, GELU, ...) are dispatched per CPU too, outside MKL's control: on an AVX-512
+# runner they produced a different reference than on an AVX2 laptop. Pin them to AVX2, which every x86-64 CI runner has.
+os.environ.setdefault("ATEN_CPU_CAPABILITY", "avx2")
 
 import numpy as np
 import torch
@@ -312,7 +315,8 @@ def main() -> int:
                   "shapes exclude the batch dimension",
         "model_id": MODEL_ID,
         "revision": revision,
-        "determinism": {"MKL_CBWR": os.environ["MKL_CBWR"], "torch_threads": torch.get_num_threads()},
+        "determinism": {"MKL_CBWR": os.environ["MKL_CBWR"], "torch_threads": torch.get_num_threads(),
+                        "aten_cpu_capability": torch.backends.cpu.get_cpu_capability()},
         "versions": {"torch": torch.__version__, "transformers": transformers.__version__,
                      "numpy": np.__version__},
         "prompts": {},
@@ -344,7 +348,7 @@ def main() -> int:
     index["content_sha256"] = content_hash.hexdigest()
     (REF_DIR / "index.json").write_text(json.dumps(index, indent=2) + "\n")
     print(f"content sha256 {index['content_sha256']}  (MKL_CBWR={os.environ['MKL_CBWR']}, "
-          f"{torch.get_num_threads()} thread)")
+          f"{torch.get_num_threads()} thread, ATen {torch.backends.cpu.get_cpu_capability()})")
     print(f"wrote {(REF_DIR / 'index.json').relative_to(REPO_ROOT)}  (revision {revision})")
 
     if not all_ok:

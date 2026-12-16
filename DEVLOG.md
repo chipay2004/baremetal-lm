@@ -127,11 +127,16 @@ Two consecutive runs give byte-identical `.bin` files.
   - `MKL_CBWR=COMPATIBLE` (MKL's mode for reproducible results across CPUs);
   - `torch.set_num_threads(1)`. MKL_CBWR alone was not enough: the output was identical for 1/2/4/16 threads but
     different with the default 22;
+  - `ATEN_CPU_CAPABILITY=avx2`. PyTorch's own kernels (softmax, LayerNorm, GELU) are also dispatched per CPU,
+    outside MKL's control. With only the two settings above, both CI runners agreed with each other but not with my
+    laptop (AVX2 only): all 36 printed per-block errors were identical, but the content hash differed. Locally,
+    `ATEN_CPU_CAPABILITY=default` vs `avx2` changes the hash, which confirmed the cause;
   - a SHA-256 of all output files in `index.json` and in the log.
 
   Checked locally by emulating other CPUs with `MKL_ENABLE_INSTRUCTIONS`: the hash is identical for AVX2 and AVX-512.
+  The final check is that the CI log prints the same hash as a local run.
   In COMPATIBLE mode PyTorch's float32 error in layer 2 is 4.5e-3, close to our naive matmul, so the worst ratio
   dropped to 8.1x.
 - **Before / after:** before: `Block0` and `Blocks` failed (1.3e-4 > 1e-4 at block 0; 7–8 of 12 layers per prompt
   over 1e-4). After: all pass. Block 0 output 1.4e-4 against a tolerance of 9.5e-3. Worst ratio vs PyTorch 8.1x
-  (limit 20x), on a reference that is bit-identical on any x86 CPU.
+  (limit 20x), on a reference that is bit-identical locally and in CI.
