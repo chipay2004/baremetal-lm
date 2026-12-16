@@ -203,4 +203,61 @@ void softmax(ConstView x, View out) {
     }
 }
 
+void split_heads(ConstView qkv, std::size_t n_head, View q, View k, View v) {
+    check_rank("split_heads", "qkv", qkv.shape(), 2);
+    const std::size_t T = qkv.shape()[0], width = qkv.shape()[1];
+    if (n_head == 0 || width % (3 * n_head) != 0) {
+        throw std::invalid_argument("split_heads: qkv width " + std::to_string(width) + " is not 3 * n_head (" +
+                                    std::to_string(n_head) + ") * head_dim");
+    }
+    const std::size_t D = width / 3, Dh = D / n_head;  // D = model width (768), Dh = head width (64)
+    const Shape head_shape{n_head, T, Dh};
+    detail::check_same_shape("split_heads", "q", q.shape(), head_shape);
+    detail::check_same_shape("split_heads", "k", k.shape(), head_shape);
+    detail::check_same_shape("split_heads", "v", v.shape(), head_shape);
+
+    float* dst[3] = {q.data(), k.data(), v.data()};
+    for (std::size_t part = 0; part < 3; ++part) {  // q, k, v: column blocks [0, D), [D, 2D), [2D, 3D)
+        for (std::size_t h = 0; h < n_head; ++h) {
+            for (std::size_t t = 0; t < T; ++t) {
+                const float* src = qkv.data() + t * width + part * D + h * Dh;  // qkv[t][part*D + h*Dh ...]
+                float* out = dst[part] + (h * T + t) * Dh;                       // dst[h][t][...]
+                for (std::size_t d = 0; d < Dh; ++d) out[d] = src[d];
+            }
+        }
+    }
+}
+
+void merge_heads(ConstView heads, View out) {
+    check_rank("merge_heads", "heads", heads.shape(), 3);
+    const std::size_t H = heads.shape()[0], T = heads.shape()[1], Dh = heads.shape()[2];
+    detail::check_same_shape("merge_heads", "out", out.shape(), Shape{T, H * Dh});
+    check_no_overlap("merge_heads", out, heads, "heads");
+
+    for (std::size_t h = 0; h < H; ++h) {
+        for (std::size_t t = 0; t < T; ++t) {
+            const float* src = heads.data() + (h * T + t) * Dh;  // heads[h][t][...]
+            float* dst = out.data() + t * (H * Dh) + h * Dh;     // out[t][h*Dh ...]
+            for (std::size_t d = 0; d < Dh; ++d) dst[d] = src[d];
+        }
+    }
+}
+
+void scale(View x, float s) {
+    float* X = x.data();
+    const std::size_t n = x.numel();
+    for (std::size_t i = 0; i < n; ++i) X[i] *= s;
+}
+
+void causal_mask(View scores) {
+    check_rank("causal_mask", "scores", scores.shape(), 2);
+    const std::size_t T = scores.shape()[0];
+    if (scores.shape()[1] != T) {
+        throw std::invalid_argument("causal_mask: scores must be square, got " + to_string(scores.shape()));
+    }
+    const float neg_inf = -std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < T; ++i)
+        for (std::size_t j = i + 1; j < T; ++j) scores.data()[i * T + j] = neg_inf;
+}
+
 }  // namespace bm

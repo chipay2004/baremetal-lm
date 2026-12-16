@@ -30,11 +30,31 @@ const nlohmann::json& index();            // reference/index.json
 const nlohmann::json& weights_summary();  // reference/weights_summary.json ["tensors"]
 std::vector<std::string> prompts();       // as listed in index.json
 std::vector<std::int32_t> token_ids(const std::string& prompt);
-Tensor load(const std::string& prompt, const std::string& name);  // checks the file size against the shape
+// A float32 tensor (dtype F32). Checks the dtype in index.json and the file size against the shape.
+Tensor load(const std::string& prompt, const std::string& name);
+
+// A float64 tensor (dtype F64): the block_XX.f64 outputs, i.e. the exact answer for the float32 input.
+// Our Tensor is float32 only, so this is a plain vector plus shape.
+struct Float64Reference {
+    Shape shape;
+    std::vector<double> data;
+};
+Float64Reference load_f64(const std::string& prompt, const std::string& name);
 
 const SafeTensors& gpt2();  // loaded once per test process (550 MB)
 
-double max_abs_diff(ConstView a, ConstView b);  // throws if the shapes differ
+double max_abs_diff(ConstView a, ConstView b);                // throws if the shapes differ
+double max_abs_diff(ConstView a, const Float64Reference& b);  // throws if the shapes differ
+
+// The project's comparison rule (CLAUDE.md): max |ours - ref| <= 1e-4 * max(1, max |ref|).
+// For tensors with values up to 1 this is an absolute 1e-4. It only grows where the values themselves are large
+// (the residual stream reaches ~3000, where one float32 ulp is already 2.4e-4).
+inline constexpr double kTolerance = 1e-4;
+double tolerance(ConstView reference);
+
+// Second check for block outputs: our error against float64 may be at most this many times PyTorch's float32 error
+// against float64. Measured worst case with the naive matmul: see DEVLOG (step 1.7).
+inline constexpr double kMaxErrorRatioVsPytorch = 20.0;
 
 }  // namespace bm::ref
 

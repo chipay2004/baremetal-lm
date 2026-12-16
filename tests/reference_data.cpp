@@ -62,22 +62,44 @@ std::vector<std::int32_t> token_ids(const std::string& prompt) {
     return index()["prompts"].at(prompt)["token_ids"].get<std::vector<std::int32_t>>();
 }
 
-Tensor load(const std::string& prompt, const std::string& name) {
+namespace {
+
+// Reads reference/<prompt>/<name>.bin after checking its dtype in index.json and its size against the shape.
+template <typename T>
+std::vector<T> read_raw(const std::string& prompt, const std::string& name, const char* dtype, Shape& shape) {
     const json& info = index()["prompts"].at(prompt)["tensors"].at(name);
-    const Shape shape = Shape::from(info["shape"].get<std::vector<std::size_t>>());
+    if (info["dtype"] != dtype) {
+        throw std::runtime_error("reference tensor " + prompt + "/" + name + " is " +
+                                 info["dtype"].get<std::string>() + ", expected " + dtype);
+    }
+    shape = Shape::from(info["shape"].get<std::vector<std::size_t>>());
     const fs::path path = reference_dir() / info["file"].get<std::string>();
 
-    const std::uintmax_t expected_bytes = shape.numel() * sizeof(float);
+    const std::uintmax_t expected_bytes = shape.numel() * sizeof(T);
     if (fs::file_size(path) != expected_bytes) {
         throw std::runtime_error(path.string() + " has " + std::to_string(fs::file_size(path)) + " bytes, shape " +
                                  to_string(shape) + " needs " + std::to_string(expected_bytes));
     }
-    std::vector<float> data(shape.numel());
+    std::vector<T> data(shape.numel());
     std::ifstream in(path, std::ios::binary);
     if (!in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(expected_bytes))) {
         throw std::runtime_error("cannot read " + path.string());
     }
+    return data;
+}
+
+}  // namespace
+
+Tensor load(const std::string& prompt, const std::string& name) {
+    Shape shape;
+    std::vector<float> data = read_raw<float>(prompt, name, "F32", shape);
     return Tensor(shape, std::move(data));
+}
+
+Float64Reference load_f64(const std::string& prompt, const std::string& name) {
+    Float64Reference out;
+    out.data = read_raw<double>(prompt, name, "F64", out.shape);
+    return out;
 }
 
 const SafeTensors& gpt2() {
@@ -102,6 +124,26 @@ double max_abs_diff(ConstView a, ConstView b) {
         worst = std::max(worst, std::abs(static_cast<double>(a.data()[i]) - static_cast<double>(b.data()[i])));
     }
     return worst;
+}
+
+double max_abs_diff(ConstView a, const Float64Reference& b) {
+    if (a.shape() != b.shape) {
+        throw std::invalid_argument("max_abs_diff: shapes differ: " + to_string(a.shape()) + " vs " +
+                                    to_string(b.shape));
+    }
+    double worst = 0.0;
+    for (std::size_t i = 0; i < a.numel(); ++i) {
+        worst = std::max(worst, std::abs(static_cast<double>(a.data()[i]) - b.data[i]));
+    }
+    return worst;
+}
+
+double tolerance(ConstView reference) {
+    double max_abs = 0.0;
+    for (std::size_t i = 0; i < reference.numel(); ++i) {
+        max_abs = std::max(max_abs, std::abs(static_cast<double>(reference.data()[i])));
+    }
+    return kTolerance * std::max(1.0, max_abs);
 }
 
 }  // namespace bm::ref

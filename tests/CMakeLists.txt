@@ -13,6 +13,7 @@ add_executable(baremetal_tests
   test_tensor.cpp
   test_ops.cpp
   test_embedding.cpp
+  test_block.cpp
   reference_data.cpp  # shared access to reference/ (tools/export_reference.py)
 )
 # nlohmann_json here only reads JSON written by Python (reference/*.json, tests/data/ops_reference.json).
