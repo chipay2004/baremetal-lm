@@ -55,4 +55,21 @@ void softmax(ConstView x, View out);
 // Implemented in gelu.cpp.
 void gelu(ConstView x, View out);
 
+// --- Attention helpers ---
+
+// Splits qkv[T, 3*H*Dh] (the output of c_attn: columns are q | k | v) into per-head q, k, v, each [H, T, Dh]:
+//     q[h][t][d] = qkv[t][h*Dh + d],  k from column offset H*Dh,  v from 2*H*Dh.
+// This is the one place the memory layout changes ([T, H*Dh] -> [H, T, Dh]), so each head is contiguous.
+void split_heads(ConstView qkv, std::size_t n_head, View q, View k, View v);
+
+// The inverse layout change for the attention output: out[t][h*Dh + d] = heads[h][t][d]. heads [H, T, Dh], out [T, H*Dh].
+void merge_heads(ConstView heads, View out);
+
+// x *= s, element-wise, in place (any shape).
+void scale(View x, float s);
+
+// Causal mask for attention scores [T, T]: scores[i][j] = -inf for every j > i (a token cannot see later tokens).
+// softmax then turns those entries into exactly 0.
+void causal_mask(View scores);
+
 }  // namespace bm

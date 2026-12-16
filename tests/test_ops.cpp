@@ -399,4 +399,70 @@ TEST(Gelu, ShapeMismatchThrows) {
     EXPECT_THROW(bm::gelu(x, out), std::invalid_argument);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Attention helpers: split_heads, merge_heads, scale, causal_mask
+// ---------------------------------------------------------------------------------------------
+
+// T = 2 tokens, H = 2 heads, Dh = 2: qkv row t is [q_h0 q_h0 q_h1 q_h1 | k_h0 k_h0 k_h1 k_h1 | v ...].
+// Values encode where they come from: 100*part + 10*t + column-within-part.
+Tensor make_qkv() {
+    Tensor qkv(Shape{2, 12});
+    for (std::size_t t = 0; t < 2; ++t)
+        for (std::size_t part = 0; part < 3; ++part)
+            for (std::size_t c = 0; c < 4; ++c) qkv(t, part * 4 + c) = static_cast<float>(100 * part + 10 * t + c);
+    return qkv;
+}
+
+TEST(SplitHeads, HandComputedLayout) {
+    const Tensor qkv = make_qkv();
+    Tensor q(Shape{2, 2, 2}), k(Shape{2, 2, 2}), v(Shape{2, 2, 2});
+    bm::split_heads(qkv, 2, q, k, v);
+    // q[h][t][d] = qkv[t][h*2 + d]
+    EXPECT_EQ(q(0, 0, 0), 0.0f);    // t0, columns 0..1 -> head 0
+    EXPECT_EQ(q(0, 1, 1), 11.0f);   // t1, column 1
+    EXPECT_EQ(q(1, 0, 0), 2.0f);    // t0, columns 2..3 -> head 1
+    EXPECT_EQ(q(1, 1, 1), 13.0f);
+    EXPECT_EQ(k(1, 0, 1), 103.0f);  // k block starts at column 4
+    EXPECT_EQ(v(0, 1, 0), 210.0f);  // v block starts at column 8
+}
+
+TEST(SplitHeads, MergeOfSplitIsIdentity) {
+    const Tensor qkv = make_qkv();
+    Tensor q(Shape{2, 2, 2}), k(Shape{2, 2, 2}), v(Shape{2, 2, 2});
+    bm::split_heads(qkv, 2, q, k, v);
+    for (const Tensor* part : {&q, &k, &v}) {
+        Tensor merged(Shape{2, 4});
+        bm::merge_heads(*part, merged);
+        const std::size_t offset = part == &q ? 0 : part == &k ? 4 : 8;
+        for (std::size_t t = 0; t < 2; ++t)
+            for (std::size_t c = 0; c < 4; ++c) EXPECT_EQ(merged(t, c), qkv(t, offset + c)) << t << "," << c;
+    }
+}
+
+TEST(SplitHeads, ShapeErrors) {
+    Tensor qkv(Shape{2, 12}), q(Shape{2, 2, 2}), k(Shape{2, 2, 2}), v(Shape{2, 2, 2}), bad(Shape{2, 3, 2});
+    expect_invalid_argument([&] { bm::split_heads(qkv, 5, q, k, v); }, "split_heads: qkv width 12 is not 3 * n_head (5)");
+    expect_invalid_argument([&] { bm::split_heads(qkv, 2, q, bad, v); }, "split_heads: k has shape [2, 3, 2], expected [2, 2, 2]");
+    Tensor heads(Shape{2, 2, 2}), out(Shape{2, 5});
+    expect_invalid_argument([&] { bm::merge_heads(heads, out); }, "merge_heads: out has shape [2, 5], expected [2, 4]");
+}
+
+TEST(Scale, MultipliesInPlace) {
+    Tensor x(Shape{2, 2}, {1, -2, 4, 0.5f});
+    bm::scale(x, 0.125f);
+    EXPECT_EQ(max_abs_diff(x, std::vector<double>{0.125, -0.25, 0.5, 0.0625}), 0.0);
+}
+
+TEST(CausalMask, MasksStrictlyUpperTriangle) {
+    Tensor s(Shape{3, 3}, {1, 2, 3, 4, 5, 6, 7, 8, 9});
+    bm::causal_mask(s);
+    const std::vector<float> expected = {1, -kInf, -kInf, 4, 5, -kInf, 7, 8, 9};
+    for (std::size_t i = 0; i < 9; ++i) EXPECT_EQ(s.data()[i], expected[i]) << "i=" << i;
+}
+
+TEST(CausalMask, MustBeSquare) {
+    Tensor s(Shape{2, 3});
+    expect_invalid_argument([&] { bm::causal_mask(s); }, "causal_mask: scores must be square, got [2, 3]");
+}
+
 }  // namespace

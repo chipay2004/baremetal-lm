@@ -23,7 +23,7 @@ Tick a box only when its "Done when" is true and tests pass in CI.
 
 ---
 
-## Week 1 — correct forward pass (gate: logits match PyTorch within 1e-4)
+## Week 1 — correct forward pass (gate: logits match PyTorch within 1e-4 · max(1, max|ref|))
 
 - [x] **1.1 Repo skeleton.** CMake (C++20, Release/Debug, `-march=native` option off by default for CI),
   GoogleTest via FetchContent, `src/ tests/ tools/`, GitHub Actions workflow that builds and runs ctest.
@@ -49,9 +49,12 @@ Tick a box only when its "Done when" is true and tests pass in CI.
   Otherwise a green CI does not prove the engine computes correctly.
 - [ ] **1.7 One transformer block.** ln_1 → qkv projection → split heads → causal attention (scale 1/sqrt(64),
   mask future positions) → merge heads → output projection → residual → ln_2 → MLP (c_fc, GELU, c_proj) → residual.
-  *Done when:* block 0 output matches reference within 1e-4.
+  *Done when:* block 0 output matches reference within 1e-4 · max(1, max|ref|), every stage checked in order, and
+  each of the 12 blocks (fed the reference input) is within that tolerance and within 20x of PyTorch's own float32
+  error against a float64 run. (The tolerance was an absolute 1e-4 until step 1.7 showed that is below one float32
+  ulp in the deep layers; see DEVLOG.)
 - [ ] **1.8 Full model.** 12 blocks → ln_f → logits via tied wte.
-  *Done when:* final logits for every fixed prompt match PyTorch within 1e-4, and a test enforces it.
+  *Done when:* final logits for every fixed prompt match PyTorch within 1e-4 · max(1, max|ref|), and a test enforces it.
 
 ## Week 2 — generates text (gate: greedy output identical to Hugging Face)
 

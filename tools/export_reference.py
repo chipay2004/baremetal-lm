@@ -6,7 +6,10 @@ Downloads the checkpoint to models/gpt2/, runs fixed prompts through Hugging Fac
 
     reference/index.json            metadata + per prompt: text, token ids, tensor list
     reference/weights_summary.json  per checkpoint tensor: shape, first values, sums (for the C++ loader test)
-    reference/<prompt>/<name>.bin   raw float32, little-endian, row-major, no header
+    reference/<prompt>/<name>.bin   raw little-endian, row-major, no header; float32 unless index.json says F64
+
+Besides the float32 run, every block is also run in float64 (block_XX.f64): the error-free answer for the same
+float32 input, which separates "float32 rounding" from "a real bug" when comparing the C++ engine.
 
 Usage:
     python tools/export_reference.py                 # download (if needed) + export + self-checks
@@ -18,6 +21,7 @@ Reference tooling only: never part of the engine's runtime path.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import struct
 import sys
@@ -49,6 +53,8 @@ PROMPTS = {
 }
 
 TOL = 1e-5  # self-check tolerance (PyTorch vs. PyTorch: should be ~0)
+FILE_DTYPE = {torch.float32: "<f4", torch.float64: "<f8"}
+INDEX_DTYPE = {torch.float32: "F32", torch.float64: "F64"}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -182,6 +188,22 @@ def run_prompt(model, token_ids: list[int]) -> dict[str, torch.Tensor]:
     return result
 
 
+def run_blocks_f64(model, t: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Block i in float64, fed the float32 reference input of block i (embeddings or block_{i-1}).
+
+    The float32 run has rounding error of its own: up to ~1e-3 in the deep layers, where the residual stream
+    reaches ~3000 and one float32 ulp is 2.4e-4. This is the exact answer for the same input, so a C++ test
+    can ask "is our error comparable to PyTorch's?" instead of only "are we close to PyTorch?"."""
+    result = {}
+    for i, block in enumerate(model.transformer.h):
+        x = t["embeddings" if i == 0 else f"block_{i - 1:02d}"]
+        block64 = copy.deepcopy(block).double()  # the weights are float32 values, so the upcast is exact
+        with torch.no_grad():
+            out = block64(x.double().unsqueeze(0))[0]
+        result[f"block_{i:02d}.f64"] = out[0].contiguous()
+    return result
+
+
 # ---------------------------------------------------------------------------------------------
 # Self-checks: confirm our understanding of the model before C++ code relies on it
 # ---------------------------------------------------------------------------------------------
@@ -222,7 +244,7 @@ def self_checks(model, token_ids: list[int], t: dict[str, torch.Tensor], prompt_
     # 4. Every file on disk round-trips exactly.
     worst = 0.0
     for name, tensor in t.items():
-        back = np.fromfile(prompt_dir / f"{name}.bin", dtype="<f4").reshape(tensor.shape)
+        back = np.fromfile(prompt_dir / f"{name}.bin", dtype=FILE_DTYPE[tensor.dtype]).reshape(tensor.shape)
         worst = max(worst, float(np.abs(back - tensor.numpy()).max()))
     ok &= check(f"{len(t)} .bin files re-read from disk", worst, tol=0.0)
 
@@ -239,6 +261,11 @@ def self_checks(model, token_ids: list[int], t: dict[str, torch.Tensor], prompt_
     future = torch.triu(torch.ones(seq, seq, dtype=torch.bool), diagonal=1)
     ok &= check("attn_probs future positions == 0", probs[:, future].abs().max().item() if seq > 1 else 0.0,
                 tol=0.0)
+
+    # 7. The float32 blocks are close to the float64 ones (a gross mismatch would mean the f64 run is wrong).
+    errors = [max_diff(t[f"block_{i:02d}"].double(), t[f"block_{i:02d}.f64"]) for i in range(len(tr.h))]
+    print("    float32 vs float64 per block: " + " ".join(f"{e:.1e}" for e in errors))
+    ok &= check("worst block float32 vs float64", max(errors), tol=1e-2)
     return ok
 
 
@@ -271,7 +298,8 @@ def main() -> int:
     model.eval()
 
     index = {
-        "format": "float32 little-endian, row-major, no header; shapes exclude the batch dimension",
+        "format": "little-endian, row-major, no header, dtype per tensor (F32 or F64); "
+                  "shapes exclude the batch dimension",
         "model_id": MODEL_ID,
         "revision": revision,
         "versions": {"torch": torch.__version__, "transformers": transformers.__version__,
@@ -283,13 +311,15 @@ def main() -> int:
     for prompt_name, text in PROMPTS.items():
         token_ids = tokenizer.encode(text)
         tensors = run_prompt(model, token_ids)
+        tensors.update(run_blocks_f64(model, tensors))
 
         prompt_dir = REF_DIR / prompt_name
         prompt_dir.mkdir(parents=True, exist_ok=True)
         entries = {}
         for name, tensor in tensors.items():
-            tensor.numpy().astype("<f4").tofile(prompt_dir / f"{name}.bin")
-            entries[name] = {"file": f"{prompt_name}/{name}.bin", "shape": list(tensor.shape), "dtype": "F32"}
+            tensor.numpy().astype(FILE_DTYPE[tensor.dtype]).tofile(prompt_dir / f"{name}.bin")
+            entries[name] = {"file": f"{prompt_name}/{name}.bin", "shape": list(tensor.shape),
+                             "dtype": INDEX_DTYPE[tensor.dtype]}
         index["prompts"][prompt_name] = {"text": text, "token_ids": token_ids, "tensors": entries}
 
         next_token = int(tensors["logits"][-1].argmax())

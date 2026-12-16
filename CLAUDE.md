@@ -10,7 +10,10 @@ Purpose: a portfolio project for student software-engineering positions (C++, sy
   Allowed: the standard library, GoogleTest, a JSON parser for safetensors headers, cpp-httplib for the server.
 - Python is only for reference outputs, tests and benchmarks (PyTorch + transformers), never in the runtime path.
 - Correctness before speed: every op and every layer is checked against PyTorch reference dumps
-  (max abs diff < 1e-4 in float32) before any optimization lands.
+  (max abs diff <= 1e-4 * max(1, max|ref|) in float32) before any optimization lands. The tolerance scales with the
+  tensor because GPT-2's residual stream reaches ~3000, where one float32 ulp is already 2.4e-4 (DEVLOG, step 1.7).
+  Block outputs also get a second check: our error against a float64 run of the same block must be at most 20x
+  PyTorch's float32 error against it.
 - Every optimization is measured: same machine, same prompt, same token count. Record it in BENCHMARKS.md.
 - After every non-trivial bug, add an entry to DEVLOG.md: symptom, how the cause was found, fix, numbers before/after.
 
@@ -39,7 +42,7 @@ BENCHMARKS.md  DEVLOG.md  README.md
 ## Plan (4 weeks, ~15 h/week)
 The detailed step list is in PLAN.md: read it at the start of every session and follow its workflow.
 1. Correct forward pass: safetensors loader, embeddings, layernorm, causal attention (12 heads), MLP with GELU,
-   softmax. Gate: logits for a fixed prompt match PyTorch within 1e-4.
+   softmax. Gate: logits for a fixed prompt match PyTorch within 1e-4 * max(1, max|ref|).
 2. Text generation: byte-level BPE tokenizer (vocab.json + merges.txt), greedy/temperature/top-k sampling, KV-cache,
    naive single-thread baseline in BENCHMARKS.md. Gate: greedy output identical to Hugging Face; tokenizer matches HF
    on 1,000 test strings.

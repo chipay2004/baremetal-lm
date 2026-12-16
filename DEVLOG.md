@@ -70,3 +70,53 @@ Two consecutive runs give byte-identical `.bin` files.
 - Loading the full 548 MB file takes ~0.5 s (Release, WSL2), once per process. It is not worth optimizing now.
 - The loader stays generic and also loads the 12 `h.*.attn.bias` mask buffers (48 MB that the model never reads).
   If the memory matters (e.g. under the server's memory limits in week 4), add an optional name filter to `load()`.
+
+## 2026-12-16 — Block 0 "fails" 1e-4 at the MLP: float32 rounding, not a bug (step 1.7)
+- **Symptom:** every stage of block 0 matched PyTorch to ~1e-5 up to `ln_2`, then `mlp` and the block output were
+  1.3e-4 off (prompt `long`), over the absolute 1e-4 tolerance. Running each of the 12 layers from the reference input
+  was worse: up to 5.6e-3 (layer 2, prompt `single`).
+- **How I found the cause:** the stage-by-stage table showed the error appear only after the MLP, so the attention
+  layout, the mask and the softmax were fine. Then I ran each block in **float64** in PyTorch on the same float32
+  input, as the exact answer, and measured both implementations against it:
+
+  | | PyTorch float32 vs float64 | ours vs float64 |
+  | --- | --- | --- |
+  | block 0, `long` | 1.5e-5 | 1.3e-4 |
+  | layer 2, `single` | 6.0e-4 | 5.0e-3 |
+  | layer 11, `single` | **1.25e-3** | 1.4e-3 |
+  | relative error | | ~5e-6 everywhere |
+
+  Two findings:
+  1. **The absolute 1e-4 tolerance is impossible past the first layers, even for PyTorch.** The residual stream reaches
+     ~3000 from layer 2 on, and one float32 ulp at 3000 is 2.4e-4. PyTorch's own float32 output is off by up to
+     1.25e-3.
+  2. **We are up to ~13x worse than PyTorch, because of the naive matmul's summation order**, not because of a bug.
+     It adds all K products into one float accumulator, one after another. A temporary switch to a `double`
+     accumulator brought block 0 down to 3.8e-5, so the matmul is the cause. A float32 simulation of `mlp.c_proj`
+     (K = 3072) on the real activations, against float64:
+
+     | summation order | layer 2 `single` | layer 2 `short` | block 0 `long` |
+     | --- | --- | --- | --- |
+     | naive, 1 accumulator (ours today) | 5.35e-3 | 4.19e-3 | 9.1e-5 |
+     | 8 partial sums (one AVX2 register) | 2.6e-4 | 3.9e-5 | 2.6e-5 |
+     | 32 partial sums (4 AVX2 registers) | 2.6e-4 | 3.9e-5 | 1.8e-5 |
+     | PyTorch (MKL) | 5.1e-4 | 4.5e-5 | 2.6e-5 |
+
+     The naive row reproduces the C++ number (5.0e-3), which confirms the diagnosis. **The naive summation is the
+     worst case.** SIMD with several accumulators splits the sum into short chains and is 20x–100x *more* accurate,
+     slightly better than MKL. (My first explanation said SIMD would "bring the error back". That was wrong; this
+     table corrects it.)
+- **Fix:** no code fix: the matmul stays float32 and naive until week 3. The comparison rule changed (CLAUDE.md,
+  PLAN.md, `bm::ref::tolerance`):
+  - **Tolerance:** max |ours − ref| ≤ 1e-4 · max(1, max |ref|). For tensors with values up to 1 this is exactly the old
+    rule. It only grows where the values themselves are large.
+  - **Second check for block outputs:** `tools/export_reference.py` now also writes `block_XX.f64` (float64 run of each
+    block on the float32 reference input), and the test requires |ours − f64| ≤ 20 · |torch32 − f64|.
+    Measured worst ratio: **12.9x** (layer 2, `short`). Median ~1.0x. Expect it to drop once the matmul uses SIMD.
+  - **Limit of the second check:** it also takes the maximum over the whole tensor, so it is not a per-element check.
+    Injecting an error into the smallest element of each block output, the tolerance catches it only from ~0.3
+    (layers 2–10), while the ratio check catches it from ~4e-4–1e-2 (3e-2 in layer 11, `single`). That is 10x–1000x
+    better than the tolerance alone, but small elements are still not checked one by one.
+- **Before / after:** before: `Block0` and `Blocks` failed (1.3e-4 > 1e-4 at block 0; 7–8 of 12 layers per prompt
+  over 1e-4). After: all pass. Block 0 output 1.3e-4 against a tolerance of 9.5e-3, worst ratio vs PyTorch 12.9x
+  (limit 20x).
