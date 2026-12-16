@@ -22,10 +22,18 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
+import os
 import struct
 import sys
 from pathlib import Path
+
+# Bit-reproducible float32 output on any x86 CPU. Without this, MKL picks its sgemm kernel per CPU (AVX2 / AVX-512),
+# and the reference generated on a CI runner differed from the one generated locally (PyTorch's float32 error in
+# block 2 was 1.85e-4 on one machine and 6.0e-4 on another, which made the "within 20x of PyTorch" test flaky).
+# MKL reads this when it loads, so it must be set before `import torch`. See also torch.set_num_threads(1) in main().
+os.environ.setdefault("MKL_CBWR", "COMPATIBLE")
 
 import numpy as np
 import torch
@@ -292,6 +300,8 @@ def main() -> int:
     from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
     torch.manual_seed(0)
+    # One thread: with MKL_CBWR alone, the output still changed with the thread count (22 vs 1/2/4/16 threads).
+    torch.set_num_threads(1)
     tokenizer = GPT2TokenizerFast.from_pretrained(MODEL_DIR)
     # eager = the plain matmul -> mask -> softmax -> matmul we implement in C++ (not fused SDPA).
     model = GPT2LMHeadModel.from_pretrained(MODEL_DIR, torch_dtype=torch.float32, attn_implementation="eager")
@@ -302,12 +312,14 @@ def main() -> int:
                   "shapes exclude the batch dimension",
         "model_id": MODEL_ID,
         "revision": revision,
+        "determinism": {"MKL_CBWR": os.environ["MKL_CBWR"], "torch_threads": torch.get_num_threads()},
         "versions": {"torch": torch.__version__, "transformers": transformers.__version__,
                      "numpy": np.__version__},
         "prompts": {},
     }
 
     all_ok = True
+    content_hash = hashlib.sha256()  # over every tensor file, in a fixed order: compare local vs. CI output
     for prompt_name, text in PROMPTS.items():
         token_ids = tokenizer.encode(text)
         tensors = run_prompt(model, token_ids)
@@ -321,13 +333,18 @@ def main() -> int:
             entries[name] = {"file": f"{prompt_name}/{name}.bin", "shape": list(tensor.shape),
                              "dtype": INDEX_DTYPE[tensor.dtype]}
         index["prompts"][prompt_name] = {"text": text, "token_ids": token_ids, "tensors": entries}
+        for name in sorted(entries):
+            content_hash.update((prompt_dir / f"{name}.bin").read_bytes())
 
         next_token = int(tensors["logits"][-1].argmax())
         print(f"{prompt_name}: {len(token_ids)} tokens, {len(tensors)} tensors -> {prompt_dir.relative_to(REPO_ROOT)}/"
               f"  (greedy next token: {tokenizer.decode([next_token])!r})")
         all_ok &= self_checks(model, token_ids, tensors, prompt_dir)
 
+    index["content_sha256"] = content_hash.hexdigest()
     (REF_DIR / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+    print(f"content sha256 {index['content_sha256']}  (MKL_CBWR={os.environ['MKL_CBWR']}, "
+          f"{torch.get_num_threads()} thread)")
     print(f"wrote {(REF_DIR / 'index.json').relative_to(REPO_ROOT)}  (revision {revision})")
 
     if not all_ok:

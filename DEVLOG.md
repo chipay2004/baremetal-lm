@@ -112,11 +112,26 @@ Two consecutive runs give byte-identical `.bin` files.
     rule. It only grows where the values themselves are large.
   - **Second check for block outputs:** `tools/export_reference.py` now also writes `block_XX.f64` (float64 run of each
     block on the float32 reference input), and the test requires |ours − f64| ≤ 20 · |torch32 − f64|.
-    Measured worst ratio: **12.9x** (layer 2, `short`). Median ~1.0x. Expect it to drop once the matmul uses SIMD.
+    Measured worst ratio: **8.1x** on the deterministic reference (see the CI follow-up below). Expect it to drop
+    once the matmul uses SIMD.
   - **Limit of the second check:** it also takes the maximum over the whole tensor, so it is not a per-element check.
     Injecting an error into the smallest element of each block output, the tolerance catches it only from ~0.3
     (layers 2–10), while the ratio check catches it from ~4e-4–1e-2 (3e-2 in layer 11, `single`). That is 10x–1000x
     better than the tolerance alone, but small elements are still not checked one by one.
+- **CI follow-up: the reference itself depended on the CPU.** Locally the worst ratio was 12.9x. On the same commit,
+  one CI run passed and the other failed at **27.4x**. Each run had generated its own reference on a different runner.
+  Our error was the same everywhere (~5e-3 in layer 2; our code is deterministic and has no FMA). PyTorch's error
+  changed: in layer 2, `single`, it was 6.0e-4 locally and 1.85e-4 on the runner. MKL picks its sgemm kernel per CPU
+  (AVX2 / AVX-512), so the ratio's denominator depended on where the reference was made. Fix in
+  `export_reference.py`:
+  - `MKL_CBWR=COMPATIBLE` (MKL's mode for reproducible results across CPUs);
+  - `torch.set_num_threads(1)`. MKL_CBWR alone was not enough: the output was identical for 1/2/4/16 threads but
+    different with the default 22;
+  - a SHA-256 of all output files in `index.json` and in the log.
+
+  Checked locally by emulating other CPUs with `MKL_ENABLE_INSTRUCTIONS`: the hash is identical for AVX2 and AVX-512.
+  In COMPATIBLE mode PyTorch's float32 error in layer 2 is 4.5e-3, close to our naive matmul, so the worst ratio
+  dropped to 8.1x.
 - **Before / after:** before: `Block0` and `Blocks` failed (1.3e-4 > 1e-4 at block 0; 7–8 of 12 layers per prompt
-  over 1e-4). After: all pass. Block 0 output 1.3e-4 against a tolerance of 9.5e-3, worst ratio vs PyTorch 12.9x
-  (limit 20x).
+  over 1e-4). After: all pass. Block 0 output 1.4e-4 against a tolerance of 9.5e-3. Worst ratio vs PyTorch 8.1x
+  (limit 20x), on a reference that is bit-identical on any x86 CPU.
